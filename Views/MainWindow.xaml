@@ -1,12 +1,15 @@
 <Window x:Class="D365LabelCreator.Views.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="D365 F&amp;O Label Creator" Height="760" Width="1180"
+        xmlns:conv="clr-namespace:D365LabelCreator.Views"
+        Title="D365 F&amp;O Label Creator" Height="800" Width="1600"
         Background="{StaticResource WindowBrush}" Foreground="{StaticResource FgBrush}"
         FontFamily="Segoe UI" FontSize="12.5">
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <conv:BoolToOpacityConverter x:Key="BoolToOpacity" />
+        <conv:NotNullConverter x:Key="NotNull" />
     </Window.Resources>
 
     <Grid Margin="10">
@@ -118,11 +121,13 @@
         <!-- ===== Working area ===== -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="260" />
+                <ColumnDefinition Width="5" />
                 <ColumnDefinition Width="300" />
                 <ColumnDefinition Width="5" />
-                <ColumnDefinition Width="340" />
+                <ColumnDefinition Width="*" MinWidth="360" />
                 <ColumnDefinition Width="5" />
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="520" MinWidth="360" />
             </Grid.ColumnDefinitions>
 
             <!-- Groups -->
@@ -203,7 +208,7 @@
                           Background="{StaticResource BorderBrush}" />
 
             <!-- Editor + preview -->
-            <GroupBox Grid.Column="4" Header="New label (dry run)" Padding="8">
+            <GroupBox Grid.Column="4" Header="Label to apply (dry run)" Padding="8">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -211,37 +216,67 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="90" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
 
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Id prefix" VerticalAlignment="Center" Margin="0,0,0,6" />
-                    <TextBox   Grid.Row="0" Grid.Column="1" Margin="0,0,0,6"
-                               ToolTip="Added to the front of every defaulted id unless already present in it"
-                               Text="{Binding IdPrefix, UpdateSourceTrigger=PropertyChanged}" />
-
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Label id *" VerticalAlignment="Center" Margin="0,0,0,6" />
-                    <TextBox   Grid.Row="1" Grid.Column="1" Margin="0,0,0,6"
-                               Text="{Binding LabelId, UpdateSourceTrigger=PropertyChanged}" />
-
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Text *" VerticalAlignment="Top" Margin="0,4,0,6" />
-                    <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,0,6">
-                        <TextBox Text="{Binding LabelText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="{Binding ExistingLabelInfo}" Foreground="#FFE06C75" FontSize="11"
-                                   TextWrapping="Wrap" Margin="0,3,0,0"
-                                   Visibility="{Binding HasExistingLabelInfo, Converter={StaticResource BoolToVis}}" />
+                    <!-- Mode choice -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <RadioButton Content="New label" GroupName="Mode" VerticalAlignment="Center"
+                                     IsChecked="{Binding IsNewMode, Mode=TwoWay}" />
+                        <RadioButton Content="Existing label" GroupName="Mode" VerticalAlignment="Center" Margin="16,0,0,0"
+                                     IsChecked="{Binding IsExistingMode, Mode=TwoWay}" />
                     </StackPanel>
 
-                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Description" VerticalAlignment="Center" Margin="0,0,0,6" />
-                    <TextBox   Grid.Row="3" Grid.Column="1" Margin="0,0,0,6"
-                               Text="{Binding LabelDescription, UpdateSourceTrigger=PropertyChanged}" />
+                    <!-- New label fields (dimmed when in existing mode) -->
+                    <Grid Grid.Row="1" IsEnabled="{Binding IsNewMode}"
+                          Opacity="{Binding IsNewMode, Converter={StaticResource BoolToOpacity}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
 
-                    <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal"
-                                HorizontalAlignment="Left" Margin="0,2,0,10">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Id prefix" VerticalAlignment="Center" Margin="0,0,0,6" />
+                        <TextBox   Grid.Row="0" Grid.Column="1" Margin="0,0,0,6"
+                                   ToolTip="Added to the front of every defaulted id unless already present in it"
+                                   Text="{Binding IdPrefix, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Label id *" VerticalAlignment="Center" Margin="0,0,0,6" />
+                        <TextBox   Grid.Row="1" Grid.Column="1" Margin="0,0,0,6"
+                                   Text="{Binding LabelId, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Text *" VerticalAlignment="Top" Margin="0,4,0,6" />
+                        <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,0,6">
+                            <TextBox Text="{Binding LabelText, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="{Binding ExistingLabelInfo}" Foreground="#FFE06C75" FontSize="11"
+                                       TextWrapping="Wrap" Margin="0,3,0,0"
+                                       Visibility="{Binding HasExistingLabelInfo, Converter={StaticResource BoolToVis}}" />
+                        </StackPanel>
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Description" VerticalAlignment="Center" Margin="0,0,0,6" />
+                        <TextBox   Grid.Row="3" Grid.Column="1" Margin="0,0,0,6"
+                                   Text="{Binding LabelDescription, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+
+                    <!-- Existing label field (dimmed when in new mode) -->
+                    <Grid Grid.Row="2" Margin="0,0,0,6" IsEnabled="{Binding IsExistingMode}"
+                          Opacity="{Binding IsExistingMode, Converter={StaticResource BoolToOpacity}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="90" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Existing *" VerticalAlignment="Center" />
+                        <TextBox   Grid.Column="1"
+                                   ToolTip="An existing reference, e.g. @SYS12345 or @MyFile:MyId"
+                                   Text="{Binding ExistingLabelReference, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Left" Margin="90,2,0,10">
                         <Button Content="Validate ▶" Padding="18,4" FontWeight="SemiBold"
                                 Command="{Binding ValidateCommand}" />
                         <Button Content="Single quotes ?" Padding="12,4" Margin="8,0,0,0"
@@ -249,10 +284,10 @@
                                 Command="{Binding ConvertToSingleQuotesCommand}" />
                     </StackPanel>
 
-                    <TextBlock Grid.Row="5" Grid.ColumnSpan="2" Text="Preview (focused item)"
+                    <TextBlock Grid.Row="4" Text="Preview (focused item)"
                                Foreground="{StaticResource FgMutedBrush}" Margin="0,0,0,4" />
 
-                    <Grid Grid.Row="6" Grid.ColumnSpan="2">
+                    <Grid Grid.Row="5">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
@@ -277,6 +312,72 @@
                                      ScrollViewer.ScrollChanged="PreviewScrollChanged" />
                     </Grid>
                 </Grid>
+            </GroupBox>
+
+            <GridSplitter Grid.Column="5" Width="5" HorizontalAlignment="Stretch"
+                          Background="{StaticResource BorderBrush}" />
+
+            <!-- Existing-label suggestions -->
+            <GroupBox Grid.Column="6" Padding="4">
+                <GroupBox.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="Existing labels — SYS + current" />
+                        <TextBlock Text="{Binding CurrentLanguage, StringFormat=' [{0}]'}"
+                                   Foreground="{StaticResource FgMutedBrush}" />
+                        <TextBlock Text="{Binding SuggestionCount, StringFormat=' — {0}'}"
+                                   Foreground="{StaticResource FgMutedBrush}" />
+                    </StackPanel>
+                </GroupBox.Header>
+                <DockPanel>
+                    <!-- Full text of the selected row (read-only, selectable, grows with content). -->
+                    <TextBox DockPanel.Dock="Top" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="120"
+                             Margin="0,0,0,6" Padding="4" MinLines="1"
+                             VerticalScrollBarVisibility="Auto"
+                             Background="{StaticResource InputBrush}" Foreground="{StaticResource FgBrush}"
+                             BorderBrush="{StaticResource BorderBrush}"
+                             Text="{Binding SelectedItem.Text, ElementName=SuggestionsGrid, Mode=OneWay}" />
+                    <DataGrid x:Name="SuggestionsGrid" ItemsSource="{Binding Suggestions}"
+                          AutoGenerateColumns="False" IsReadOnly="True" CanUserSortColumns="True"
+                          SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                          BorderThickness="0" EnableRowVirtualization="True"
+                          ToolTip="Double-click a row to use it as an existing label"
+                          MouseDoubleClick="Suggestion_DoubleClick">
+                    <DataGrid.Resources>
+                        <!-- Highlight the currently-sorted column (header strongly, cells subtly). -->
+                        <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                            <Style.Triggers>
+                                <DataTrigger Value="True"
+                                             Binding="{Binding SortDirection, RelativeSource={RelativeSource Self},
+                                                                Converter={StaticResource NotNull}}">
+                                    <Setter Property="Background" Value="{StaticResource SelectionBrush}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                        <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Value="True"
+                                                   Binding="{Binding Column.SortDirection, RelativeSource={RelativeSource Self},
+                                                                      Converter={StaticResource NotNull}}" />
+                                        <Condition Value="False"
+                                                   Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Background" Value="#1FFFFFFF" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGrid.Resources>
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="File" Binding="{Binding Source}" Width="Auto" />
+                        <DataGridTextColumn Header="Id" Binding="{Binding Id}" Width="Auto" />
+                        <DataGridTextColumn Header="Text" Binding="{Binding Text}" Width="2*" />
+                        <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="1.4*" />
+                        <DataGridTextColumn Header="Rel." Binding="{Binding Relevance}" Width="Auto" />
+                    </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
             </GroupBox>
         </Grid>
 

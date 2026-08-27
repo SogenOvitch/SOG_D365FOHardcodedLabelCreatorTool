@@ -172,4 +172,10 @@ public partial class MainWindow : Window
     private void SelectAll_Click(object sender, RoutedEventArgs e) => ItemsList.SelectAll();
 
     private void UnselectAll_Click(object sender, RoutedEventArgs e) => ItemsList.UnselectAll();
+
+    private void Suggestion_DoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (SuggestionsGrid.SelectedItem is D365LabelCreator.Models.LabelSuggestion s)
+            _vm.UseExistingReference(s.Reference);
+    }
 }

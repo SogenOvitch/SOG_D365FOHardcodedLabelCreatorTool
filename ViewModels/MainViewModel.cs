@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Threading;
 using D365LabelCreator.Models;
 using D365LabelCreator.Services;
 
@@ -18,6 +19,9 @@ public sealed class MainViewModel : ObservableObject
     private OccurrenceViewModel? _focused;
     private bool _suppressFilter;
 
+    private readonly LabelSearchService _search = new();
+    private readonly DispatcherTimer _searchDebounce;
+
     public MainViewModel()
     {
         _config = ConfigService.Load();
@@ -31,6 +35,10 @@ public sealed class MainViewModel : ObservableObject
         ScanCommand = new RelayCommand(Scan, () => SelectedLabelFile != null);
         ValidateCommand = new RelayCommand(Validate, CanValidate);
         ConvertToSingleQuotesCommand = new RelayCommand(ConvertToSingleQuotes, CanConvertToSingleQuotes);
+
+        // Re-run the suggestion search 600ms after the user stops editing the Text field.
+        _searchDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        _searchDebounce.Tick += (_, _) => { _searchDebounce.Stop(); RunSuggestionSearch(); };
 
         // Restore saved path, else auto-detect on first launch.
         var path = _config.PackagesLocalDirectory;
@@ -172,10 +180,14 @@ public sealed class MainViewModel : ObservableObject
             if (SetProperty(ref _selectedLabelFile, value))
             {
                 ScanCommand.RaiseCanExecuteChanged();
+                OnPropertyChanged(nameof(CurrentLanguage));
                 InvalidateScan();
             }
         }
     }
+
+    /// <summary>The language of the selected label file, shown in the suggestions pane title.</summary>
+    public string CurrentLanguage => _selectedLabelFile?.Language ?? "";
 
     // ----- Step 4: grouped labels -----
     public ObservableCollection<LabelGroup> Groups { get; } = new();
@@ -259,7 +271,16 @@ public sealed class MainViewModel : ObservableObject
     public string LabelText
     {
         get => _labelText;
-        set { if (SetProperty(ref _labelText, value)) ValidateCommand.RaiseCanExecuteChanged(); }
+        set
+        {
+            if (SetProperty(ref _labelText, value))
+            {
+                ValidateCommand.RaiseCanExecuteChanged();
+                // Debounce so the (potentially large) search only runs after typing settles.
+                _searchDebounce.Stop();
+                _searchDebounce.Start();
+            }
+        }
     }
 
     private string _labelDescription = "";
@@ -268,6 +289,53 @@ public sealed class MainViewModel : ObservableObject
         get => _labelDescription;
         set => SetProperty(ref _labelDescription, value);
     }
+
+    // ----- New label vs existing label mode -----
+    private bool _isExistingMode;
+    public bool IsExistingMode
+    {
+        get => _isExistingMode;
+        set
+        {
+            if (SetProperty(ref _isExistingMode, value))
+            {
+                OnPropertyChanged(nameof(IsNewMode));
+                UpdatePreview();
+                ValidateCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool IsNewMode
+    {
+        get => !_isExistingMode;
+        set => IsExistingMode = !value;
+    }
+
+    private string _existingLabelReference = "";
+    /// <summary>A reference typed (or picked) by the user, e.g. "@SYS12345" or "@MyFile:MyId".</summary>
+    public string ExistingLabelReference
+    {
+        get => _existingLabelReference;
+        set
+        {
+            if (SetProperty(ref _existingLabelReference, value))
+            {
+                UpdatePreview();
+                ValidateCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    // ----- Suggestions (existing labels matching the hardcoded text) -----
+    private IReadOnlyList<LabelSuggestion> _suggestions = Array.Empty<LabelSuggestion>();
+    public IReadOnlyList<LabelSuggestion> Suggestions
+    {
+        get => _suggestions;
+        private set { if (SetProperty(ref _suggestions, value)) OnPropertyChanged(nameof(SuggestionCount)); }
+    }
+
+    public int SuggestionCount => _suggestions.Count;
 
     // ----- Preview (inline diff parts; the view builds coloured runs) -----
     /// <summary>Context text before the change (shown in both panes, uncoloured).</summary>
@@ -472,10 +540,22 @@ public sealed class MainViewModel : ObservableObject
         var result = MetadataScanner.ScanModel(SelectedModel.ModelDir);
         _allOccurrences = result.Occurrences;
         _existingLabels = LabelFileService.GetEntriesById(SelectedLabelFile.ContentFilePath);
+
+        // Load the SYS label file for the selected language into memory for the suggestions pane.
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(PackagesPath))
+                _search.EnsureSysLoaded(PackagesPath, SelectedLabelFile.Language);
+        }
+        catch
+        {
+            // SYS is optional; the suggestions pane simply won't include SYS entries.
+        }
+
         UpdateExistingLabelInfo();
         RefreshFiltersAndGroups();
         Status = $"Scanned {result.Items.Count} items — {Groups.Count} distinct hardcoded label(s), " +
-                 $"{_allOccurrences.Count} occurrence(s).";
+                 $"{_allOccurrences.Count} occurrence(s). SYS labels loaded: {_search.SysCount}.";
     }
 
     private void BuildGroups()
@@ -517,8 +597,15 @@ public sealed class MainViewModel : ObservableObject
         SelectedCount = 0;
         ClearPreview();
 
+        // A pasted/picked existing reference belongs to one hardcoded label; drop it when moving on.
+        ExistingLabelReference = "";
+
         if (SelectedGroup == null)
+        {
+            _searchDebounce.Stop();
+            Suggestions = Array.Empty<LabelSuggestion>();
             return;
+        }
 
         foreach (var occ in SelectedGroup.PendingOccurrences)
             Items.Add(new OccurrenceViewModel(occ));
@@ -527,6 +614,9 @@ public sealed class MainViewModel : ObservableObject
         LabelDescription = DefaultDescription;
         LabelId = "";
         ValidateCommand.RaiseCanExecuteChanged();
+
+        // Search immediately for this group rather than waiting out the debounce.
+        RunSuggestionSearch();
 
         // Let the view select the first metadata item automatically.
         ItemsReloaded?.Invoke();
@@ -578,6 +668,32 @@ public sealed class MainViewModel : ObservableObject
         LabelId = common ?? "";
     }
 
+    /// <summary>Searches SYS + the current label file for the current hardcoded text.</summary>
+    private void RunSuggestionSearch()
+    {
+        _searchDebounce.Stop();
+        if (SelectedLabelFile == null || string.IsNullOrWhiteSpace(LabelText))
+        {
+            Suggestions = Array.Empty<LabelSuggestion>();
+            return;
+        }
+
+        Suggestions = _search.Search(LabelText, _existingLabels.Values, SelectedLabelFile.LabelFileId);
+    }
+
+    /// <summary>Double-clicking a suggestion fills the existing-label field and switches to that mode.</summary>
+    public void UseExistingReference(string reference)
+    {
+        ExistingLabelReference = reference;
+        IsExistingMode = true;
+    }
+
+    /// <summary>The reference the preview/validate should use, given the current mode.</summary>
+    private string CurrentReference(string idForPreview) =>
+        IsExistingMode
+            ? (string.IsNullOrWhiteSpace(ExistingLabelReference) ? "@…" : ExistingLabelReference.Trim())
+            : ReplacementService.BuildReference(SelectedLabelFile!.LabelFileId, idForPreview);
+
     private void UpdatePreview()
     {
         if (_focused == null || SelectedLabelFile == null)
@@ -587,7 +703,7 @@ public sealed class MainViewModel : ObservableObject
         }
 
         string idForPreview = string.IsNullOrWhiteSpace(LabelId) ? "<id>" : LabelId;
-        string reference = ReplacementService.BuildReference(SelectedLabelFile.LabelFileId, idForPreview);
+        string reference = CurrentReference(idForPreview);
         var occ = _focused.Occurrence;
 
         try
@@ -645,9 +761,16 @@ public sealed class MainViewModel : ObservableObject
 
     private bool CanValidate()
     {
-        return SelectedLabelFile != null
-               && _selected.Count > 0
-               && !string.IsNullOrWhiteSpace(LabelId)
+        if (SelectedLabelFile == null || _selected.Count == 0)
+            return false;
+
+        if (IsExistingMode)
+        {
+            string r = ExistingLabelReference.Trim();
+            return r.Length > 1 && r.StartsWith('@') && !r.Any(char.IsWhiteSpace);
+        }
+
+        return !string.IsNullOrWhiteSpace(LabelId)
                && LabelIdHelper.IsValid(LabelId)
                && !string.IsNullOrEmpty(LabelText);
     }
@@ -656,6 +779,12 @@ public sealed class MainViewModel : ObservableObject
     {
         if (SelectedLabelFile == null || _selected.Count == 0)
             return;
+
+        if (IsExistingMode)
+        {
+            ValidateExisting();
+            return;
+        }
 
         if (!LabelIdHelper.IsValid(LabelId))
         {
@@ -710,6 +839,36 @@ public sealed class MainViewModel : ObservableObject
             ? $"Reused existing '{reference}' for {occs.Count} item(s)."
             : $"Created '{reference}' and updated {occs.Count} item(s).";
 
+        AdvanceAfterTreatment();
+    }
+
+    /// <summary>Applies a user-entered existing reference to the selected items; creates nothing.</summary>
+    private void ValidateExisting()
+    {
+        string reference = ExistingLabelReference.Trim();
+        if (reference.Length <= 1 || !reference.StartsWith('@'))
+        {
+            MessageBox.Show("Enter an existing label reference, e.g. @SYS12345 or @MyFile:MyId.",
+                "Invalid reference", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var occs = _selected.Select(vm => vm.Occurrence).Where(o => !o.Treated).ToList();
+        if (occs.Count == 0)
+            return;
+
+        try
+        {
+            ReplacementService.ApplySelection(_allOccurrences, occs, reference);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Failed to apply:\n{ex.Message}", "Error",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        Status = $"Applied existing '{reference}' to {occs.Count} item(s).";
         AdvanceAfterTreatment();
     }
 

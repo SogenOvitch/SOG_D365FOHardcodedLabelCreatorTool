@@ -11,7 +11,8 @@ rebuild the model in Visual Studio.
 
 ## Demo
 
-![alt text](screenshots/demo.png)
+![alt text](screenshots/demo_1.png)
+![alt text](screenshots/demo_2.png)
 
 ## Why
 
@@ -80,7 +81,10 @@ above: pick an object type (`Table`, `Form`, `Enum`, `Edt`, …), then one preci
 - **Metadata items** (middle) — every place that uses the selected text. Multi-select with
   Ctrl/Shift, or **Select all** / **Unselect all**. Files that are read-only on disk are shown in
   **red** (the tool clears the read-only flag when writing).
-- **New label** (right) — the id, text and description to create, plus a preview.
+- **Label to apply** (centre-right) — choose to create a **New label** or point the items at an
+  **Existing label**; below is the git-style preview.
+- **Existing labels** (right) — a searchable, sortable list of labels that already exist and could
+  be reused instead of creating a new one (see below).
 
 Selecting a label automatically selects its first item, so the preview is populated immediately.
 
@@ -94,8 +98,30 @@ Nothing is written until you press **Validate**.
 
 ### Validate
 
-Creates the label in the selected language's `.label.txt` and rewrites the selected items. Once a
-label is fully treated the tool moves to the next one automatically.
+In **New label** mode it creates the label in the selected language's `.label.txt` and rewrites the
+selected items. In **Existing label** mode it only rewrites the items to point at the reference you
+entered — nothing is added to the label file. Either way, once a label is fully treated the tool
+moves to the next one automatically.
+
+### Reusing an existing label
+
+Often the text you found already exists as a label — very commonly in the platform's huge **`@SYS`**
+file, or already in your own label file. The **Existing labels** pane on the right helps you find and
+reuse it instead of creating a duplicate.
+
+- On **Scan**, the `@SYS` label file for the selected language is loaded into memory
+  (`…\ApplicationPlatform\ApplicationPlatform\AxLabelFile\LabelResources\<lang>\SYS.<lang>.label.txt`,
+  ~120 000 entries), alongside your current label file.
+- When you select a hardcoded label, the pane lists every existing label whose text contains any
+  **whole word** of it (case-insensitive; `date` matches `"Test date"` but not `"Update"`). The
+  search re-runs as you edit the **Text** field (shortly after you stop typing).
+- The list has sortable columns — **File** (`SYS` or your file), **Id**, **Text**, **Description**,
+  and **Rel.** (how many of your words matched). The sorted column is highlighted. A read-only,
+  selectable box above the grid shows the full text of the selected row, for reading long entries or
+  copying them.
+- **Double-click a row** to switch to *Existing label* mode with its reference filled in
+  (`@SYS12345`, or `@YourFile:YourId`), then review the preview and **Validate**. You can also type a
+  reference by hand; its format is checked but its existence is not — it is up to you.
 
 ### Single quotes ?
 
@@ -183,6 +209,9 @@ the items simply point at it) or to change the id.
    untouched.
 2. Each selected occurrence is rewritten **in place**: the tool replaces the exact character span of
    the hardcoded text with `@LabelFileId:LabelId`.
+
+In **Existing label** mode, step 1 is skipped — no entry is added — and step 2 uses the reference you
+supplied (for `@SYS` labels that is the id itself, e.g. `@SYS12345`; otherwise `@File:Id`).
 
 Metadata files are treated as **plain text**, not re-serialised XML — so formatting, attribute order
 and line endings are preserved and your diffs stay clean. Replacements within a file are applied from
