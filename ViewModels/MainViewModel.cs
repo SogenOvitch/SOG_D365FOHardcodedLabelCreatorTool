@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Threading;
+using D365KnowledgeBase.Devbox;
+using D365KnowledgeBase.Labels;
 using D365LabelCreator.Models;
 using D365LabelCreator.Services;
 
@@ -14,7 +16,7 @@ public sealed class MainViewModel : ObservableObject
 {
     private readonly AppConfig _config;
     private List<LabelOccurrence> _allOccurrences = new();
-    private Dictionary<string, LabelFileEntry> _existingLabels = new(StringComparer.OrdinalIgnoreCase);
+    private LabelResourceFile _labelFile = new(); // the selected label file as read on Scan; ids looked up without case
     private List<OccurrenceViewModel> _selected = new();
     private OccurrenceViewModel? _focused;
     private bool _suppressFilter;
@@ -42,8 +44,8 @@ public sealed class MainViewModel : ObservableObject
 
         // Restore saved path, else auto-detect on first launch.
         var path = _config.PackagesLocalDirectory;
-        if (string.IsNullOrWhiteSpace(path) || !PackageScanner.LooksValid(path))
-            path = PackageScanner.AutoDetect();
+        if (string.IsNullOrWhiteSpace(path) || !PackagesLocalDirectory.LooksValid(path))
+            path = PackagesLocalDirectory.Detect();
         if (!string.IsNullOrWhiteSpace(path))
             PackagesPath = path;
 
@@ -78,10 +80,10 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public ObservableCollection<SolutionInfo> Solutions { get; } = new();
+    public ObservableCollection<D365Solution> Solutions { get; } = new();
 
-    private SolutionInfo? _selectedSolution;
-    public SolutionInfo? SelectedSolution
+    private D365Solution? _selectedSolution;
+    public D365Solution? SelectedSolution
     {
         get => _selectedSolution;
         set
@@ -106,10 +108,10 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public ObservableCollection<ProjectInfo> Projects { get; } = new();
+    public ObservableCollection<D365Project> Projects { get; } = new();
 
-    private ProjectInfo? _selectedProject;
-    public ProjectInfo? SelectedProject
+    private D365Project? _selectedProject;
+    public D365Project? SelectedProject
     {
         get => _selectedProject;
         set
@@ -155,10 +157,10 @@ public sealed class MainViewModel : ObservableObject
     }
 
     // ----- Step 2: Model -----
-    public ObservableCollection<ModelInfo> Models { get; } = new();
+    public ObservableCollection<ModelDescriptor> Models { get; } = new();
 
-    private ModelInfo? _selectedModel;
-    public ModelInfo? SelectedModel
+    private ModelDescriptor? _selectedModel;
+    public ModelDescriptor? SelectedModel
     {
         get => _selectedModel;
         set
@@ -169,10 +171,10 @@ public sealed class MainViewModel : ObservableObject
     }
 
     // ----- Step 3: Label file -----
-    public ObservableCollection<LabelFileInfo> LabelFiles { get; } = new();
+    public ObservableCollection<LabelFileDescriptor> LabelFiles { get; } = new();
 
-    private LabelFileInfo? _selectedLabelFile;
-    public LabelFileInfo? SelectedLabelFile
+    private LabelFileDescriptor? _selectedLabelFile;
+    public LabelFileDescriptor? SelectedLabelFile
     {
         get => _selectedLabelFile;
         set
@@ -255,7 +257,7 @@ public sealed class MainViewModel : ObservableObject
 
     private void UpdateExistingLabelInfo()
     {
-        if (!string.IsNullOrWhiteSpace(LabelId) && _existingLabels.TryGetValue(LabelId, out var existing))
+        if (!string.IsNullOrWhiteSpace(LabelId) && _labelFile.TryGet(LabelId, out var existing))
         {
             ExistingLabelInfo = $"This label id already exists — current value: \"{existing.Text}\"";
             HasExistingLabelInfo = true;
@@ -400,7 +402,7 @@ public sealed class MainViewModel : ObservableObject
         _config.ProjectsDirectory = ProjectsPath;
         ConfigService.Save(_config);
 
-        foreach (var s in ProjectScanner.GetSolutions(ProjectsPath))
+        foreach (var s in D365SolutionReader.FindSolutions(ProjectsPath))
             Solutions.Add(s);
         Status = $"{Solutions.Count} solution(s) found.";
     }
@@ -438,7 +440,7 @@ public sealed class MainViewModel : ObservableObject
         {
             if (o.Treated)
                 continue;
-            if (filter != null && !filter.Contains(ProjectInfo.Key(o.Item.ElementType, o.Item.Name)))
+            if (filter != null && !filter.Contains(D365Project.Key(o.Item.ElementType, o.Item.Name)))
                 continue;
             yield return o;
         }
@@ -498,7 +500,7 @@ public sealed class MainViewModel : ObservableObject
         _config.PackagesLocalDirectory = PackagesPath;
         ConfigService.Save(_config);
 
-        foreach (var m in PackageScanner.GetCustomizableModels(PackagesPath))
+        foreach (var m in ModelDescriptorReader.ReadCustomizable(PackagesPath))
             Models.Add(m);
         Status = $"{Models.Count} customizable model(s) found.";
     }
@@ -511,7 +513,7 @@ public sealed class MainViewModel : ObservableObject
         if (SelectedModel == null)
             return;
 
-        foreach (var lf in LabelFileService.GetLabelFiles(SelectedModel.ModelDir))
+        foreach (var lf in LabelFileDescriptorReader.ReadAll(SelectedModel.ModelFolder))
             LabelFiles.Add(lf);
 
         // Preselect the first entry (en-US sorts first, so the base language stays the default).
@@ -537,9 +539,9 @@ public sealed class MainViewModel : ObservableObject
         }
 
         Status = "Scanning…";
-        var result = MetadataScanner.ScanModel(SelectedModel.ModelDir);
+        var result = MetadataScanner.ScanModel(SelectedModel.ModelFolder);
         _allOccurrences = result.Occurrences;
-        _existingLabels = LabelFileService.GetEntriesById(SelectedLabelFile.ContentFilePath);
+        _labelFile = LabelResourceFile.Read(SelectedLabelFile.ContentFilePath);
 
         // Load the SYS label file for the selected language into memory for the suggestions pane.
         try
@@ -569,7 +571,7 @@ public sealed class MainViewModel : ObservableObject
         {
             if (occ.Treated)
                 continue;
-            if (filter != null && !filter.Contains(ProjectInfo.Key(occ.Item.ElementType, occ.Item.Name)))
+            if (filter != null && !filter.Contains(D365Project.Key(occ.Item.ElementType, occ.Item.Name)))
                 continue;
             if (typeFilter != null && occ.Item.ElementType != typeFilter)
                 continue;
@@ -678,7 +680,7 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        Suggestions = _search.Search(LabelText, _existingLabels.Values, SelectedLabelFile.LabelFileId);
+        Suggestions = _search.Search(LabelText, _labelFile.Entries, SelectedLabelFile.LabelFileId);
     }
 
     /// <summary>Double-clicking a suggestion fills the existing-label field and switches to that mode.</summary>
@@ -692,7 +694,7 @@ public sealed class MainViewModel : ObservableObject
     private string CurrentReference(string idForPreview) =>
         IsExistingMode
             ? (string.IsNullOrWhiteSpace(ExistingLabelReference) ? "@…" : ExistingLabelReference.Trim())
-            : ReplacementService.BuildReference(SelectedLabelFile!.LabelFileId, idForPreview);
+            : SelectedLabelFile!.ReferenceTo(idForPreview);
 
     private void UpdatePreview()
     {
@@ -708,7 +710,7 @@ public sealed class MainViewModel : ObservableObject
 
         try
         {
-            string text = FileRewriter.ReadAllText(occ.Item.FilePath, out _);
+            string text = MetadataFile.ReadAllText(occ.Item.FilePath, out _);
             int end = occ.Start + occ.Length;
             (int ctxStart, int ctxEnd) = LineContext(text, occ.Start, end, 10); // ~21 lines of context
 
@@ -767,11 +769,11 @@ public sealed class MainViewModel : ObservableObject
         if (IsExistingMode)
         {
             string r = ExistingLabelReference.Trim();
-            return r.Length > 1 && r.StartsWith('@') && !r.Any(char.IsWhiteSpace);
+            return LabelReference.IsWellFormed(r);
         }
 
         return !string.IsNullOrWhiteSpace(LabelId)
-               && LabelIdHelper.IsValid(LabelId)
+               && LabelIds.IsValid(LabelId)
                && !string.IsNullOrEmpty(LabelText);
     }
 
@@ -786,16 +788,16 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        if (!LabelIdHelper.IsValid(LabelId))
+        if (!LabelIds.IsValid(LabelId))
         {
-            MessageBox.Show("Label id must contain only letters, digits and underscores.",
+            MessageBox.Show("Label id must start with a letter and contain only letters, digits and underscores.",
                 "Invalid id", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         // If the id already exists, show its value and offer to reuse it.
         bool reuseExisting = false;
-        if (_existingLabels.TryGetValue(LabelId, out var existing))
+        if (_labelFile.TryGet(LabelId, out var existing))
         {
             var choice = MessageBox.Show(
                 $"The label id '{LabelId}' already exists with the text:\n\n\"{existing.Text}\"\n\n" +
@@ -814,16 +816,29 @@ public sealed class MainViewModel : ObservableObject
         if (occs.Count == 0)
             return;
 
-        string reference = ReplacementService.BuildReference(SelectedLabelFile.LabelFileId, LabelId);
+        string reference = SelectedLabelFile.ReferenceTo(LabelId);
         string description = string.IsNullOrEmpty(LabelDescription) ? DefaultDescription : LabelDescription;
 
         try
         {
             if (!reuseExisting)
             {
-                var entry = new LabelFileEntry { Id = LabelId, Text = LabelText, Description = description };
-                LabelFileService.InsertSorted(SelectedLabelFile.ContentFilePath, entry);
-                _existingLabels[LabelId] = entry;
+                // Re-read the file so a change made meanwhile (in Visual Studio, say) is kept, then save it
+                // as Visual Studio does: the whole file sorted by id, UTF-8 with BOM, CRLF, " ;Description".
+                var file = LabelResourceFile.ReadOrNew(SelectedLabelFile.ContentFilePath);
+                if (file.Contains(LabelId))
+                {
+                    _labelFile = file;
+                    UpdateExistingLabelInfo();
+                    MessageBox.Show($"The label id '{LabelId}' has been added to the label file in the meantime. " +
+                                    "Validate again to reuse it, or change the id.",
+                        "Label id already exists", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+
+                file.AddOrReplace(new LabelEntry(LabelId, LabelText, description));
+                file.Save();
+                _labelFile = file;
             }
 
             ReplacementService.ApplySelection(_allOccurrences, occs, reference);
@@ -846,7 +861,7 @@ public sealed class MainViewModel : ObservableObject
     private void ValidateExisting()
     {
         string reference = ExistingLabelReference.Trim();
-        if (reference.Length <= 1 || !reference.StartsWith('@'))
+        if (!LabelReference.IsWellFormed(reference))
         {
             MessageBox.Show("Enter an existing label reference, e.g. @SYS12345 or @MyFile:MyId.",
                 "Invalid reference", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -941,7 +956,7 @@ public sealed class MainViewModel : ObservableObject
     private void InvalidateScan()
     {
         _allOccurrences = new List<LabelOccurrence>();
-        _existingLabels = new Dictionary<string, LabelFileEntry>(StringComparer.OrdinalIgnoreCase);
+        _labelFile = new LabelResourceFile();
 
         _suppressFilter = true;
         ObjectTypes.Clear();

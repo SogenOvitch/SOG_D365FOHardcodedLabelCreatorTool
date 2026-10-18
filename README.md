@@ -50,7 +50,7 @@ previous one is set.
 
 | Filter | Behaviour |
 |---|---|
-| **PackagesLocalDirectory** | Auto-detected on first launch (well-known paths, then a scan of `<drive>:\AOSService\PackagesLocalDirectory`). Editable, with a Browse button. Remembered. |
+| **PackagesLocalDirectory** | Auto-detected on first launch (the AOS `web.config`, well-known paths, then a scan of `<drive>:\AOSService\PackagesLocalDirectory`). Editable, with a Browse button. Remembered. |
 | **Model** | Lists only models whose `Descriptor\<Model>.xml` has `<Customization>Allow</Customization>` — i.e. models you are allowed to edit. |
 | **Label file** | Every label file of the model, **all languages** (`en-US`, `fr`, …). `en-US` sorts first as the base language. The first entry is preselected. |
 | **Scan** | Walks the model and collects every hardcoded label. |
@@ -161,7 +161,8 @@ Scanned inside `<Declaration>` and `<Method><Source>` CDATA, by a small X++ lexe
 
 ### Skipped entirely
 
-`bin`, `Reports`, `Resources`, `XppMetadata`, and the `AxReport` folder.
+The `AxReport` folder, and anything that is not an element: only the `*.xml` files directly inside a
+model's element type folders are scanned (so not the resource payloads under `AxResource\ResourceContent`).
 
 ### Grouping
 
@@ -204,9 +205,11 @@ the items simply point at it) or to change the id.
 
 ## What gets written
 
-1. The new entry is inserted into the selected language's `.label.txt` at its correct alphabetical
-   position, as an `Id=Text` line plus a ` ;Description` line. Existing entries are left byte-for-byte
-   untouched.
+1. The new entry is added to the selected language's `.label.txt`, as an `Id=Text` line plus a
+   ` ;Description` line, and the file is saved **exactly as Visual Studio's label editor saves it**:
+   the whole file sorted by id (ignoring case), UTF-8 with BOM, CRLF. A file Visual Studio has saved
+   before therefore only gains the new lines; one it has not gets the normalisation Visual Studio
+   would give it on its next save.
 2. Each selected occurrence is rewritten **in place**: the tool replaces the exact character span of
    the hardcoded text with `@LabelFileId:LabelId`.
 
@@ -219,6 +222,14 @@ the last to the first, and the offsets of everything still pending are adjusted 
 repeated edits to the same file stay correct. File encoding (UTF-8, with or without BOM) is preserved.
 
 Description defaults to the selected solution's name, or the model name when no solution is selected.
+
+A label id must start with a letter, then letters, digits or `_` — Visual Studio's own reader does not
+recognise anything else in a label file. Ids are compared ignoring case.
+
+Label files, their descriptors and languages, references and ids, the SYS file, model descriptors,
+solutions and projects, and the plain-text file access come from the NuGet packages
+[`D365KnowledgeBase.Labels`](https://www.nuget.org/packages/D365KnowledgeBase.Labels) and
+[`D365KnowledgeBase.Devbox`](https://www.nuget.org/packages/D365KnowledgeBase.Devbox).
 
 ---
 

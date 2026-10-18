@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using D365KnowledgeBase.Labels;
 using D365LabelCreator.Models;
 
 namespace D365LabelCreator.Services;
@@ -11,64 +12,28 @@ namespace D365LabelCreator.Services;
 /// </summary>
 public sealed class LabelSearchService
 {
-    // Parallel arrays keep the ~200k SYS entries compact.
-    private string[] _sysIds = Array.Empty<string>();
-    private string[] _sysTexts = Array.Empty<string>();
-    private string[] _sysDescs = Array.Empty<string>();
+    private IReadOnlyList<LabelEntry> _sys = Array.Empty<LabelEntry>();
     private string? _loadedLanguage;
     private string? _loadedPackagesDir;
 
-    public int SysCount => _sysIds.Length;
-
-    public static string SysFilePath(string packagesDir, string language) =>
-        Path.Combine(packagesDir, "ApplicationPlatform", "ApplicationPlatform",
-            "AxLabelFile", "LabelResources", language, $"SYS.{language}.label.txt");
+    public int SysCount => _sys.Count;
 
     /// <summary>Parses the SYS file for a language, unless it is already loaded. Safe to call repeatedly.</summary>
     public void EnsureSysLoaded(string packagesDir, string language)
     {
-        if (_loadedLanguage == language && _loadedPackagesDir == packagesDir && _sysIds.Length > 0)
+        if (_loadedLanguage == language && _loadedPackagesDir == packagesDir && _sys.Count > 0)
             return;
 
         _loadedLanguage = language;
         _loadedPackagesDir = packagesDir;
-        _sysIds = _sysTexts = _sysDescs = Array.Empty<string>();
+        _sys = Array.Empty<LabelEntry>();
 
-        string path = SysFilePath(packagesDir, language);
+        // SYS is an old-format file: every id carries its "@" (@SYS7149=Customer account).
+        string path = SystemLabels.ContentFilePath(packagesDir, language);
         if (!File.Exists(path))
             return;
 
-        var ids = new List<string>();
-        var texts = new List<string>();
-        var descs = new List<string>();
-
-        // Entry line: no leading whitespace and contains '='. A following " ;…" line is its
-        // description (present for some SYS entries, absent for most).
-        foreach (var line in File.ReadLines(path))
-        {
-            if (line.Length == 0)
-                continue;
-
-            if (!char.IsWhiteSpace(line[0]))
-            {
-                int eq = line.IndexOf('=');
-                if (eq <= 0)
-                    continue;
-                ids.Add(line[..eq]);
-                texts.Add(line[(eq + 1)..]);
-                descs.Add("");
-            }
-            else
-            {
-                string trimmed = line.TrimStart();
-                if (trimmed.StartsWith(';') && descs.Count > 0 && descs[^1].Length == 0)
-                    descs[^1] = trimmed[1..];
-            }
-        }
-
-        _sysIds = ids.ToArray();
-        _sysTexts = texts.ToArray();
-        _sysDescs = descs.ToArray();
+        _sys = LabelResourceFile.Read(path).Entries;
     }
 
     /// <summary>
@@ -76,45 +41,17 @@ public sealed class LabelSearchService
     /// word of <paramref name="input"/> (case-insensitive substring), sorted alphabetically by text.
     /// Relevance is the number of distinct input words found.
     /// </summary>
-    public List<LabelSuggestion> Search(string input, IEnumerable<LabelFileEntry> currentEntries, string currentFileId)
+    public List<LabelSuggestion> Search(string input, IEnumerable<LabelEntry> currentEntries, string currentFileId)
     {
         var results = new List<LabelSuggestion>();
         string[] tokens = Tokenize(input);
         if (tokens.Length == 0)
             return results;
 
-        // SYS entries. Their ids already carry the "@SYS…" reference form, but the rule is applied
-        // uniformly in case an id ever lacks the "@".
-        for (int i = 0; i < _sysIds.Length; i++)
-        {
-            int score = Score(_sysTexts[i], tokens);
-            if (score > 0)
-                results.Add(new LabelSuggestion
-                {
-                    Source = "SYS",
-                    Id = _sysIds[i],
-                    Text = _sysTexts[i],
-                    Description = _sysDescs[i],
-                    Relevance = score,
-                    Reference = BuildReference("SYS", _sysIds[i]),
-                });
-        }
-
-        // Current label file.
-        foreach (var e in currentEntries)
-        {
-            int score = Score(e.Text, tokens);
-            if (score > 0)
-                results.Add(new LabelSuggestion
-                {
-                    Source = currentFileId,
-                    Id = e.Id,
-                    Text = e.Text,
-                    Description = e.Description,
-                    Relevance = score,
-                    Reference = BuildReference(currentFileId, e.Id),
-                });
-        }
+        // SYS entries, then the current label file. LabelReference.Build gives "@File:Id", or the id
+        // itself for SYS's old inline form, whose ids already start with "@".
+        AddMatches(results, _sys, "SYS", tokens);
+        AddMatches(results, currentEntries, currentFileId, tokens);
 
         results.Sort((a, b) =>
         {
@@ -124,12 +61,23 @@ public sealed class LabelSearchService
         return results;
     }
 
-    /// <summary>
-    /// The reference to write for a found label: the id itself when it already starts with "@"
-    /// (SYS's old inline form), otherwise "@File:Id".
-    /// </summary>
-    private static string BuildReference(string file, string id) =>
-        id.StartsWith('@') ? id : $"@{file}:{id}";
+    private static void AddMatches(List<LabelSuggestion> results, IEnumerable<LabelEntry> entries, string fileId, string[] tokens)
+    {
+        foreach (var e in entries)
+        {
+            int score = Score(e.Text, tokens);
+            if (score > 0)
+                results.Add(new LabelSuggestion
+                {
+                    Source = fileId,
+                    Id = e.Id,
+                    Text = e.Text,
+                    Description = e.Description,
+                    Relevance = score,
+                    Reference = LabelReference.Build(fileId, e.Id),
+                });
+        }
+    }
 
     private static int Score(string text, string[] tokens)
     {

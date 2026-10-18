@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using D365KnowledgeBase.Devbox;
 using D365LabelCreator.Models;
 
 namespace D365LabelCreator.Services;
@@ -9,8 +10,6 @@ namespace D365LabelCreator.Services;
 /// </summary>
 public static class ReplacementService
 {
-    public static string BuildReference(string labelFileId, string id) => $"@{labelFileId}:{id}";
-
     /// <summary>
     /// Overwrites each selected occurrence's span with <paramref name="reference"/>, then shifts the
     /// Start of every other still-pending occurrence in the same file by the net length delta of the
@@ -81,7 +80,7 @@ public static class ReplacementService
         int converted = 0;
         foreach (var (filePath, occs) in byFile)
         {
-            string text = FileRewriter.ReadAllText(filePath, out _);
+            string text = MetadataFile.ReadAllText(filePath, out _);
             var edits = new List<FileRewriter.Edit>();
             var applied = new List<LabelOccurrence>();
 
@@ -116,7 +115,7 @@ public static class ReplacementService
     /// </summary>
     public static string BuildPreview(string filePath, IReadOnlyList<LabelOccurrence> occs, string reference)
     {
-        string text = FileRewriter.ReadAllText(filePath, out _);
+        string text = MetadataFile.ReadAllText(filePath, out _);
         var edits = new List<FileRewriter.Edit>(occs.Count);
         foreach (var o in occs)
             edits.Add(new FileRewriter.Edit { Start = o.Start, Length = o.Length, Replacement = reference });

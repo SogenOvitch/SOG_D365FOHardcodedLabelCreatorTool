@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Xml;
+using D365KnowledgeBase.Devbox;
+using D365KnowledgeBase.Labels;
 using D365LabelCreator.Models;
 
 namespace D365LabelCreator.Services;
@@ -9,14 +11,12 @@ namespace D365LabelCreator.Services;
 /// <summary>Scans a model's metadata files for hardcoded labels and records exact replace spans.</summary>
 public static class MetadataScanner
 {
-    private const string XsiNs = "http://www.w3.org/2001/XMLSchema-instance";
-
     private static readonly HashSet<string> PropertyTags =
         new(StringComparer.Ordinal) { "Label", "Caption", "HelpText", "Text" };
 
-    /// <summary>Metadata type folders we never scan (reports are out of scope).</summary>
+    /// <summary>Metadata types we never scan (reports are out of scope).</summary>
     private static readonly HashSet<string> IgnoredMetadataTypes =
-        new(StringComparer.OrdinalIgnoreCase) { "AxReport" };
+        new(StringComparer.OrdinalIgnoreCase) { AxElementTypes.Report };
 
     private sealed class Frame
     {
@@ -31,37 +31,43 @@ public static class MetadataScanner
         public List<LabelOccurrence> Occurrences { get; } = new();
     }
 
-    /// <summary>Scans every metadata file under the model, skipping build/resource folders.</summary>
+    /// <summary>
+    /// Scans every element file of the model: the *.xml directly inside each element type folder. Deeper files
+    /// (AxResource\ResourceContent\...) are resource payloads, not elements, and are not scanned.
+    /// </summary>
     public static ScanResult ScanModel(string modelDir)
     {
         var result = new ScanResult();
         if (!Directory.Exists(modelDir))
             return result;
 
-        foreach (var typeDir in Directory.EnumerateDirectories(modelDir))
+        var model = new ModelLocation
         {
-            string typeName = Path.GetFileName(typeDir);
-            if (PackageScanner.IgnoredModelFolders.Contains(typeName) || IgnoredMetadataTypes.Contains(typeName))
+            Package = Path.GetFileName(Path.GetDirectoryName(modelDir)) ?? "",
+            Model = Path.GetFileName(modelDir),
+            ModelFolder = modelDir,
+        };
+
+        foreach (var element in ModelStore.EnumerateElements(model))
+        {
+            if (IgnoredMetadataTypes.Contains(element.ElementType))
                 continue;
 
-            foreach (var file in Directory.EnumerateFiles(typeDir, "*.xml", SearchOption.AllDirectories))
+            var item = new MetadataItem
             {
-                var item = new MetadataItem
-                {
-                    ElementType = typeName,
-                    Name = Path.GetFileNameWithoutExtension(file),
-                    FilePath = file,
-                    IsReadOnly = FileRewriter.IsReadOnly(file),
-                };
-                result.Items.Add(item);
-                try
-                {
-                    ScanFile(item, result.Occurrences);
-                }
-                catch
-                {
-                    // A malformed file is skipped rather than aborting the whole scan.
-                }
+                ElementType = element.ElementType,
+                Name = element.Name,
+                FilePath = element.FilePath,
+                IsReadOnly = MetadataFile.IsReadOnly(element.FilePath),
+            };
+            result.Items.Add(item);
+            try
+            {
+                ScanFile(item, result.Occurrences);
+            }
+            catch
+            {
+                // A malformed file is skipped rather than aborting the whole scan.
             }
         }
 
@@ -70,7 +76,7 @@ public static class MetadataScanner
 
     private static void ScanFile(MetadataItem item, List<LabelOccurrence> sink)
     {
-        string text = FileRewriter.ReadAllText(item.FilePath, out _);
+        string text = MetadataFile.ReadAllText(item.FilePath, out _);
         int[] lineStarts = BuildLineStarts(text);
 
         var stack = new Stack<Frame>();
@@ -87,7 +93,7 @@ public static class MetadataScanner
                 case XmlNodeType.Element:
                 {
                     string local = reader.LocalName;
-                    string effType = reader.GetAttribute("type", XsiNs) ?? local;
+                    string effType = reader.GetAttribute("type", AxXml.XsiNamespaceUri) ?? local;
                     bool isEmpty = reader.IsEmptyElement;
                     int elemOffset = ToOffset(lineStarts, li.LineNumber, li.LinePosition);
 
@@ -156,8 +162,8 @@ public static class MetadataScanner
         if (propertyName == "Text" && !parent.EffectiveType.StartsWith("AxForm", StringComparison.Ordinal))
             return;
 
-        string decoded = XmlDecode(raw);
-        if (decoded.TrimStart().StartsWith("@", StringComparison.Ordinal))
+        string decoded = AxXml.Decode(raw);
+        if (LabelReference.IsReference(decoded))
             return; // already a defined label reference
 
         string? enumValueName = parent.Local == "AxEnumValue" ? parent.Name : null;
@@ -197,7 +203,7 @@ public static class MetadataScanner
         {
             if (lit.ContentLength == 0)
                 continue;
-            if (lit.Content.TrimStart().StartsWith("@", StringComparison.Ordinal))
+            if (LabelReference.IsReference(lit.Content))
                 continue; // defined label reference in code
 
             sink.Add(new LabelOccurrence
@@ -247,16 +253,5 @@ public static class MetadataScanner
         if (line < 1) line = 1;
         if (line > lineStarts.Length) line = lineStarts.Length;
         return lineStarts[line - 1] + (pos - 1);
-    }
-
-    private static string XmlDecode(string s)
-    {
-        if (s.IndexOf('&') < 0)
-            return s;
-        return s.Replace("&lt;", "<")
-                .Replace("&gt;", ">")
-                .Replace("&quot;", "\"")
-                .Replace("&apos;", "'")
-                .Replace("&amp;", "&");
     }
 }

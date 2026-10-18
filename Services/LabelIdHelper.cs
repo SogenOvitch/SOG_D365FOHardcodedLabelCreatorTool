@@ -1,10 +1,11 @@
 using System;
-using System.Text;
+using D365KnowledgeBase.Devbox;
+using D365KnowledgeBase.Labels;
 using D365LabelCreator.Models;
 
 namespace D365LabelCreator.Services;
 
-/// <summary>Builds and validates label ids.</summary>
+/// <summary>Builds default label ids. What makes an id valid, and how text is sanitised into one, is <see cref="LabelIds"/> (D365KnowledgeBase.Labels).</summary>
 public static class LabelIdHelper
 {
     /// <summary>
@@ -19,7 +20,7 @@ public static class LabelIdHelper
     public static string DefaultId(LabelOccurrence occ, string? prefix = null)
     {
         string objectBase = occ.Item.Name;
-        if (occ.Item.ElementType == "AxEnumExtension")
+        if (occ.Item.ElementType == AxElementTypes.EnumExtension)
         {
             int dot = objectBase.IndexOf('.');
             if (dot > 0)
@@ -36,7 +37,7 @@ public static class LabelIdHelper
         else
             id = objectBase;                                 // form Design caption, table label, EDT, menu item, …
 
-        string result = ApplyPrefix(Sanitize(id), prefix);
+        string result = ApplyPrefix(LabelIds.Sanitize(id), prefix);
 
         // A help text hangs off the same id as its label.
         if (occ.PropertyName == "HelpText")
@@ -62,38 +63,11 @@ public static class LabelIdHelper
         if (string.IsNullOrWhiteSpace(prefix))
             return id;
 
-        string clean = Sanitize(prefix);
+        string clean = LabelIds.Sanitize(prefix);
         if (clean.Length == 0)
             return id;
         if (id.Contains(clean, StringComparison.OrdinalIgnoreCase))
             return id;
         return clean + id;
     }
-
-    /// <summary>Removes whitespace and replaces any char outside [A-Za-z0-9_] with '_'.</summary>
-    public static string Sanitize(string id)
-    {
-        var sb = new StringBuilder(id.Length);
-        foreach (var c in id)
-        {
-            if (char.IsWhiteSpace(c))
-                continue;
-            sb.Append(IsIdChar(c) ? c : '_');
-        }
-        return sb.ToString();
-    }
-
-    /// <summary>A valid label id is non-empty and consists only of [A-Za-z0-9_].</summary>
-    public static bool IsValid(string id)
-    {
-        if (string.IsNullOrEmpty(id))
-            return false;
-        foreach (var c in id)
-            if (!IsIdChar(c))
-                return false;
-        return true;
-    }
-
-    private static bool IsIdChar(char c) =>
-        (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
 }
