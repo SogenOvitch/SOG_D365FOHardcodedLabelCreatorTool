@@ -39,6 +39,12 @@ dotnet build D365LabelCreator.csproj -c Release
 dotnet run --project D365LabelCreator.csproj
 ```
 
+`.\publish.ps1` builds `publish\single\D365LabelCreator.exe`: one self-contained file (win-x64) that runs without .NET
+installed, plus the same as a zipped folder for machines that block programs unpacking to `%TEMP%`.
+
+The dark theme, the config file and the window placement come from the
+[WpfKit](https://www.nuget.org/packages/WpfKit) package, shared with the author's other WPF tools.
+
 ---
 
 ## How it works
@@ -241,9 +247,13 @@ Stored per user in `%AppData%\D365LabelCreator\config.json`:
 {
   "PackagesLocalDirectory": "C:\\AOSService\\PackagesLocalDirectory",
   "ProjectsDirectory": "C:\\Git\\FinOps\\Projects",
-  "IdPrefix": "SOG_"
+  "IdPrefix": "SOG_",
+  "Window": { "Left": 100, "Top": 80, "Width": 1600, "Height": 800, "Maximized": false }
 }
 ```
+
+`Window` is written when the tool closes: it opens again where it was, at the same size (a monitor that is gone
+opens it centred).
 
 ---
 

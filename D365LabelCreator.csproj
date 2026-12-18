@@ -10,12 +10,16 @@
     <RootNamespace>D365LabelCreator</RootNamespace>
     <AssemblyName>D365LabelCreator</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- publish.ps1 writes publish\ next to this project: not part of the build. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- Where metadata lives (Devbox) and how label files read and write (Labels). -->
     <PackageReference Include="D365KnowledgeBase.Devbox" Version="1.0.0" />
     <PackageReference Include="D365KnowledgeBase.Labels" Version="1.0.0" />
+    <!-- Dark theme, settings file and window placement shared by the author's WPF tools. -->
+    <PackageReference Include="WpfKit" Version="1.0.0" />
   </ItemGroup>
 
 </Project>

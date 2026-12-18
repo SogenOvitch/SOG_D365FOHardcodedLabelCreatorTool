@@ -7,6 +7,7 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Threading;
 using D365LabelCreator.ViewModels;
+using WpfKit.Windows;
 
 namespace D365LabelCreator.Views;
 
@@ -18,6 +19,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = _vm;
+        this.RememberPlacement(_vm.ConfigStore, c => c.Window, (c, p) => c.Window = p);
 
         // When a label group is opened (or the next one is auto-selected after Validate),
         // select the first metadata item automatically.

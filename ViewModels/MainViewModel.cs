@@ -9,12 +9,17 @@ using D365KnowledgeBase.Devbox;
 using D365KnowledgeBase.Labels;
 using D365LabelCreator.Models;
 using D365LabelCreator.Services;
+using WpfKit.Settings;
 
 namespace D365LabelCreator.ViewModels;
 
 public sealed class MainViewModel : ObservableObject
 {
+    private readonly JsonSettingsStore<AppConfig> _configStore = AppConfig.Open();
     private readonly AppConfig _config;
+
+    /// <summary>The config file, shared with the window that keeps its placement there.</summary>
+    internal JsonSettingsStore<AppConfig> ConfigStore => _configStore;
     private List<LabelOccurrence> _allOccurrences = new();
     private LabelResourceFile _labelFile = new(); // the selected label file as read on Scan; ids looked up without case
     private List<OccurrenceViewModel> _selected = new();
@@ -26,7 +31,7 @@ public sealed class MainViewModel : ObservableObject
 
     public MainViewModel()
     {
-        _config = ConfigService.Load();
+        _config = _configStore.Settings;
 
         BrowseCommand = new RelayCommand(Browse);
         BrowseProjectsCommand = new RelayCommand(BrowseProjects);
@@ -222,7 +227,7 @@ public sealed class MainViewModel : ObservableObject
             if (SetProperty(ref _idPrefix, value))
             {
                 _config.IdPrefix = value;
-                ConfigService.Save(_config);
+                _configStore.Save();
 
                 // Re-apply the default so the shown id reflects the new prefix.
                 ApplyDefaultLabelId();
@@ -400,7 +405,7 @@ public sealed class MainViewModel : ObservableObject
             return;
 
         _config.ProjectsDirectory = ProjectsPath;
-        ConfigService.Save(_config);
+        _configStore.Save();
 
         foreach (var s in D365SolutionReader.FindSolutions(ProjectsPath))
             Solutions.Add(s);
@@ -498,7 +503,7 @@ public sealed class MainViewModel : ObservableObject
         }
 
         _config.PackagesLocalDirectory = PackagesPath;
-        ConfigService.Save(_config);
+        _configStore.Save();
 
         foreach (var m in ModelDescriptorReader.ReadCustomizable(PackagesPath))
             Models.Add(m);
