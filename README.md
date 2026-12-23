@@ -246,7 +246,7 @@ Stored per user in `%AppData%\D365LabelCreator\config.json`:
 ```json
 {
   "PackagesLocalDirectory": "C:\\AOSService\\PackagesLocalDirectory",
-  "ProjectsDirectory": "C:\\Git\\FinOps\\Projects",
+  "ProjectsDirectory": "C:\\Projects",
   "IdPrefix": "SOG_",
   "Window": { "Left": 100, "Top": 80, "Width": 1600, "Height": 800, "Maximized": false }
 }
@@ -263,9 +263,9 @@ opens it centred).
   Nothing is written until you press Validate, and the preview shows exactly what will change.
 - **Rebuild in Visual Studio** afterwards; the tool only edits source, it does not sync or compile.
 - Labels are written to the **selected language only**. If you create a label in `fr`, no `en-US`
-  entry is created, and D365 will fall back to showing the label id for users on the base language,
-  for quick filling and translations, you can use this other tool I made
-  [D365FOLabelDiffTranslatorTool](https://github.com/SogenOvitch/SOG_D365FOLabelDiffTranslatorTool)
+  entry is created, and D365 will fall back to showing the label id for users on the base language.
+  To fill in and translate the other languages, use
+  [SOG_D365FOLabelDiffTranslatorTool](https://github.com/SogenOvitch/SOG_D365FOLabelDiffTranslatorTool).
 - The duplicate-id check looks at the selected language's file only.
 - Read-only files have their read-only flag cleared when written; such items are flagged in red
   beforehand.
